@@ -17,6 +17,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/windows/svc"
+	"golang.org/x/sys/windows/svc/eventlog"
 	"golang.org/x/sys/windows/svc/mgr"
 )
 
@@ -39,6 +40,10 @@ const (
 //
 // The test also must be executed with administrative privileges.
 func TestCollectorAsService(t *testing.T) {
+	// Register the source without writing a synthetic event during setup.
+	require.NoError(t, eventlog.InstallAsEventCreate(collectorServiceName, eventlog.Error|eventlog.Warning|eventlog.Info))
+	t.Cleanup(func() { require.NoError(t, eventlog.Remove(collectorServiceName)) })
+
 	collector_executable, err := filepath.Abs(filepath.Join("..", "bin", fmt.Sprintf("otelcorecol_windows_%s", runtime.GOARCH)))
 	require.NoError(t, err)
 	_, err = os.Stat(collector_executable)
