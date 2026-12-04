@@ -84,6 +84,7 @@ jobs:
       - name: Install otelcorecol as a service
         run: |
           New-Service -Name "otelcorecol" -StartupType "Manual" -BinaryPathName "${PWD}\bin\otelcorecol_windows_$(go env GOARCH) --config ${PWD}\examples\local\otel-config.yaml"
+          eventcreate.exe /t information /id 1 /l application /d "Creating event provider for 'otelcorecol'" /so otelcorecol
 
       - name: Test otelcorecol service
         working-directory: ${{ github.workspace }}/otelcol
@@ -94,3 +95,4 @@ jobs:
         if: always()
         run: |
           Remove-Service otelcorecol
+          Remove-Item HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\Application\otelcorecol
