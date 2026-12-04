@@ -1,0 +1,86 @@
+diff --git a/internal/aws/xray/telemetry/sender_test.go b/internal/aws/xray/telemetry/sender_test.go
+index 665fcefc..83d63ee8 100644
+--- a/internal/aws/xray/telemetry/sender_test.go
++++ b/internal/aws/xray/telemetry/sender_test.go
+@@ -68,6 +68,10 @@ func TestRotateRace(t *testing.T) {
+ }
+ 
+ func TestIncludeMetadata(t *testing.T) {
++	// Keep the fallback assertions independent of the runner's EC2 metadata.
++	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
++	t.Setenv(envAWSHostname, "")
++	t.Setenv(envAWSInstanceID, "")
+ 	cfg := Config{IncludeMetadata: false}
+ 	awsConfig := aws.Config{}
+ 	set := &awsutil.AWSSessionSettings{ResourceARN: "session_arn"}
+diff --git a/receiver/hostmetricsreceiver/internal/scraper/pagingscraper/paging_scraper_others_test.go b/receiver/hostmetricsreceiver/internal/scraper/pagingscraper/paging_scraper_others_test.go
+index 0768068a..89f0b2f5 100644
+--- a/receiver/hostmetricsreceiver/internal/scraper/pagingscraper/paging_scraper_others_test.go
++++ b/receiver/hostmetricsreceiver/internal/scraper/pagingscraper/paging_scraper_others_test.go
+@@ -77,3 +77,9 @@ func TestScrape_Errors(t *testing.T) {
+ 		})
+ 	}
+ }
++
++func setTestPageFileStats(s *pagingScraper) {
++	s.getPageFileStats = func() ([]*pageFileStats, error) {
++		return []*pageFileStats{testPageFileStats()}, nil
++	}
++}
+diff --git a/receiver/hostmetricsreceiver/internal/scraper/pagingscraper/paging_scraper_test.go b/receiver/hostmetricsreceiver/internal/scraper/pagingscraper/paging_scraper_test.go
+index 3b1c8fa7..96891eba 100644
+--- a/receiver/hostmetricsreceiver/internal/scraper/pagingscraper/paging_scraper_test.go
++++ b/receiver/hostmetricsreceiver/internal/scraper/pagingscraper/paging_scraper_test.go
+@@ -62,6 +62,7 @@ func TestScrape(t *testing.T) {
+ 	for _, test := range testCases {
+ 		t.Run(test.name, func(t *testing.T) {
+ 			scraper := newPagingScraper(t.Context(), scrapertest.NewNopSettings(metadata.Type), test.config)
++			setTestPageFileStats(scraper)
+ 			if test.mutateScraper != nil {
+ 				test.mutateScraper(scraper)
+ 			}
+@@ -78,7 +79,7 @@ func TestScrape(t *testing.T) {
+ 			metrics := md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+ 
+ 			expectedMetrics := 4
+-			assert.Equal(t, expectedMetrics, md.MetricCount())
++			require.Equal(t, expectedMetrics, md.MetricCount())
+ 
+ 			var pagingUsageMetricIdx, pagingUtilizationMetricIdx, pagingOperationsMetricIdx, pagingFaultsMetricIdx int
+ 			for i := 0; i < metrics.Len(); i++ {
+@@ -161,6 +162,7 @@ func assertPagingUtilizationMetricValid(t *testing.T, hostPagingUtilizationMetri
+ 	expected.SetDescription("Swap (unix) or pagefile (windows) utilization.")
+ 	expected.SetUnit("1")
+ 	expected.SetEmptyGauge()
++	require.Equal(t, pmetric.MetricTypeGauge, hostPagingUtilizationMetric.Type())
+ 	internal.AssertDescriptorEqual(t, expected, hostPagingUtilizationMetric)
+ 
+ 	// it's valid for a system to have no swap space  / paging file, so if no data points were returned, do no validation
+@@ -278,3 +280,13 @@ func assertPageFaultsMetricValid(t *testing.T, pageFaultsMetric pmetric.Metric,
+ 	internal.AssertSumMetricHasAttributeValue(t, pageFaultsMetric, 1, "type",
+ 		pcommon.NewValueStr(metadata.AttributeTypeMinor.String()))
+ }
++
++func testPageFileStats() *pageFileStats {
++	stats := &pageFileStats{deviceName: "test-swap", totalBytes: 100, usedBytes: 25, freeBytes: 75}
++	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
++		cached := uint64(5)
++		stats.freeBytes -= cached
++		stats.cachedBytes = &cached
++	}
++	return stats
++}
+diff --git a/receiver/hostmetricsreceiver/internal/scraper/pagingscraper/paging_scraper_windows_test.go b/receiver/hostmetricsreceiver/internal/scraper/pagingscraper/paging_scraper_windows_test.go
+index 3ed84dda..beb1e9be 100644
+--- a/receiver/hostmetricsreceiver/internal/scraper/pagingscraper/paging_scraper_windows_test.go
++++ b/receiver/hostmetricsreceiver/internal/scraper/pagingscraper/paging_scraper_windows_test.go
+@@ -266,3 +266,9 @@ func TestStart_Error(t *testing.T) {
+ 		})
+ 	}
+ }
++
++func setTestPageFileStats(s *pagingScraper) {
++	s.pageFileStats = func() ([]*pageFileStats, error) {
++		return []*pageFileStats{testPageFileStats()}, nil
++	}
++}

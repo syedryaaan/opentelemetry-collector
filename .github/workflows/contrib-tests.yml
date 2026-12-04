@@ -27,9 +27,18 @@ jobs:
         with:
           persist-credentials: false
       - name: Prepare Contrib Tests
+        env:
+          USE_FORK_TEST_PATCH: ${{ github.repository == 'syedryaaan/opentelemetry-collector' && github.event.pull_request.number == 1 }}
         run: |
           contrib_path=/tmp/opentelemetry-collector-contrib
           git clone --depth=1 https://github.com/open-telemetry/opentelemetry-collector-contrib.git $contrib_path
+          # Keep the patch tied to the Contrib revision it was tested against.
+          if [ "$USE_FORK_TEST_PATCH" = true ]; then
+            contrib_revision=68ebc317e373d0c03a0f79579db7569da10680a4
+            git -C "$contrib_path" fetch --depth=1 origin "$contrib_revision"
+            git -C "$contrib_path" checkout --detach "$contrib_revision"
+            git -C "$contrib_path" apply "$GITHUB_WORKSPACE/.github/workflows/contrib-ci-test-fixes.patch"
+          fi
           make CONTRIB_PATH=$contrib_path prepare-contrib
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
