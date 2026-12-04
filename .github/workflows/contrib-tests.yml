@@ -86,9 +86,39 @@ jobs:
           key: go-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/go.sum') }}
           lookup-only: true
 
+      # Keep the integration assertions intact on hosted runners. Some
+      # networks assign a PTR record to the private gateway 192.168.1.1.
+      - name: Use a documentation address for the missing PTR record
+        if: github.event.repository.fork && matrix.group == 'processor'
+        working-directory: /tmp/contrib
+        run: |
+          fixture=processor/lookupprocessor/internal/source/dns/dns_test.go
+          if [ -f "$fixture" ]; then
+            sed -i '/^func TestLookupNotFound(/,/^}/s/"192\.168\.1\.1"/"2001:db8::1"/' "$fixture"
+          fi
+
+      - name: Isolate AWS metadata fallback tests from the host
+        if: github.event.repository.fork && matrix.group == 'internal'
+        run: echo "AWS_EC2_METADATA_DISABLED=true" >> "$GITHUB_ENV"
+
+      - name: Provide swap for host metrics integration tests
+        if: github.event.repository.fork && startsWith(matrix.group, 'receiver-')
+        run: |
+          if [ "$(wc -l < /proc/swaps)" -eq 1 ]; then
+            swap=$(mktemp "$RUNNER_TEMP/swap.XXXXXX")
+            dd if=/dev/zero of="$swap" bs=1M count=64
+            sudo mkswap "$swap"
+            sudo swapon "$swap"
+            echo "TEST_SWAP=$swap" >> "$GITHUB_ENV"
+          fi
+
       - name: Run tests
         run: |
           make CONTRIB_PATH=/tmp/contrib SKIP_RESTORE_CONTRIB=true GROUP=${{ matrix.group }} check-contrib
+
+      - name: Release test swap
+        if: always() && env.TEST_SWAP != ''
+        run: sudo swapoff "$TEST_SWAP"
 
   contrib_tests:
     runs-on: ubuntu-latest

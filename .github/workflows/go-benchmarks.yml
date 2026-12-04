@@ -44,6 +44,7 @@ jobs:
       # 50% on identical code. Only benchmark on the model with stable
       # results. See https://github.com/open-telemetry/opentelemetry-collector/pull/15436 for the data.
       - name: Check runner CPU model
+        if: github.event.repository.fork == false
         run: |
           MODEL=$(grep -m1 "model name" /proc/cpuinfo | cut -d: -f2- | xargs)
           echo "Runner CPU: $MODEL"
@@ -83,8 +84,12 @@ jobs:
             fi
           fi
 
+      - name: Run benchmarks locally on forks
+        if: github.event.repository.fork && env.SKIP_BENCH != 'true'
+        run: make for-all-target TARGET="timebenchmark" GOMODULES="$TARGET_MODULES"
+
       - name: Run the benchmarks
-        if: env.SKIP_BENCH != 'true'
+        if: github.event.repository.fork == false && env.SKIP_BENCH != 'true'
         uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
         with:
           mode: walltime
