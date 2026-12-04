@@ -84,3 +84,80 @@ index 3ed84dda..beb1e9be 100644
 +		return []*pageFileStats{testPageFileStats()}, nil
 +	}
 +}
+diff --git a/processor/lookupprocessor/internal/source/dns/dns.go b/processor/lookupprocessor/internal/source/dns/dns.go
+index 419ae3c4..b203b94c 100644
+--- a/processor/lookupprocessor/internal/source/dns/dns.go
++++ b/processor/lookupprocessor/internal/source/dns/dns.go
+@@ -144,10 +144,15 @@ func createSource(
+ 	), nil
+ }
+ 
++type dnsResolver interface {
++	LookupAddr(ctx context.Context, addr string) ([]string, error)
++	LookupIPAddr(ctx context.Context, host string) ([]net.IPAddr, error)
++}
++
+ type dnsSource struct {
+ 	recordType      RecordType
+ 	timeout         time.Duration
+-	resolver        *net.Resolver
++	resolver        dnsResolver
+ 	multipleResults bool
+ }
+ 
+diff --git a/processor/lookupprocessor/internal/source/dns/dns_test.go b/processor/lookupprocessor/internal/source/dns/dns_test.go
+index a8bf0316..4e6174cb 100644
+--- a/processor/lookupprocessor/internal/source/dns/dns_test.go
++++ b/processor/lookupprocessor/internal/source/dns/dns_test.go
+@@ -4,6 +4,7 @@
+ package dns
+ 
+ import (
++	"context"
+ 	"net"
+ 	"runtime"
+ 	"strings"
+@@ -289,33 +290,19 @@ func TestLookupPTR_Integration(t *testing.T) {
+ 	}
+ }
+ 
+-func TestLookupNotFound(t *testing.T) {
+-	if testing.Short() {
+-		t.Skip("skipping integration test in short mode")
+-	}
++// ptrNotFoundResolver supplies a negative PTR response independent of the host network.
++type ptrNotFoundResolver struct{ net.Resolver }
+ 
+-	factory := NewFactory()
+-	cfg := &Config{
+-		RecordType: RecordTypePTR,
+-		Timeout:    2 * time.Second,
+-		Cache: lookupsource.CacheConfig{
+-			Enabled: false,
+-		},
+-	}
++func (*ptrNotFoundResolver) LookupAddr(_ context.Context, addr string) ([]string, error) {
++	return nil, &net.DNSError{Name: addr, Err: "no such host", IsNotFound: true}
++}
+ 
+-	source, err := factory.CreateSource(t.Context(), lookupsource.CreateSettings{}, cfg)
++func TestLookupNotFound(t *testing.T) {
++	source := &dnsSource{recordType: RecordTypePTR, timeout: time.Second, resolver: &ptrNotFoundResolver{}}
++	val, found, err := source.lookup(t.Context(), "192.0.2.1")
+ 	require.NoError(t, err)
+-
+-	// Private IP with no PTR record. The resolver may return not-found
+-	// (NXDOMAIN) or a timeout depending on the platform and network
+-	// configuration. Both are acceptable outcomes.
+-	_, found, err := source.Lookup(t.Context(), "192.168.1.1")
+-	if err == nil {
+-		assert.False(t, found)
+-	} else {
+-		var dnsErr *net.DNSError
+-		require.ErrorAs(t, err, &dnsErr)
+-	}
++	assert.False(t, found)
++	assert.Nil(t, val)
+ }
+ 
+ func TestLookupWithCache(t *testing.T) {
