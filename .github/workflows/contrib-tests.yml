@@ -97,9 +97,28 @@ jobs:
             sed -i '/^func TestLookupNotFound(/,/^}/s/"192\.168\.1\.1"/"2001:db8::1"/' "$fixture"
           fi
 
-      - name: Isolate AWS metadata fallback tests from the host
+      # Disable metadata discovery only in the X-Ray fallback test. The EC2
+      # provider tests must still be able to call their local IMDS server.
+      - name: Isolate the X-Ray metadata fallback test from the host
         if: github.event.repository.fork && matrix.group == 'internal'
-        run: echo "AWS_EC2_METADATA_DISABLED=true" >> "$GITHUB_ENV"
+        working-directory: /tmp/contrib
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+
+          path = Path("internal/aws/xray/telemetry/sender_test.go")
+          source = path.read_text()
+          marker = "func TestIncludeMetadata(t *testing.T) {\n"
+          if source.count(marker) != 1:
+              raise SystemExit("Expected exactly one X-Ray TestIncludeMetadata fixture")
+          isolation = (
+              '\t// Test the fallback independently of EC2 metadata and inherited variables.\n'
+              '\tt.Setenv("AWS_EC2_METADATA_DISABLED", "true")\n'
+              '\tt.Setenv(envAWSHostname, "")\n'
+              '\tt.Setenv(envAWSInstanceID, "")\n'
+          )
+          path.write_text(source.replace(marker, marker + isolation, 1))
+          PYTHON
 
       - name: Provide swap for host metrics integration tests
         if: github.event.repository.fork && startsWith(matrix.group, 'receiver-')
