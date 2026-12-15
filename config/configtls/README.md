@@ -84,8 +84,11 @@ Example:
 
 Additionally certificates may be reloaded by setting the below configuration.
 
-- `reload_interval` (optional) : ReloadInterval specifies the duration after which the certificate will be reloaded.
-   If not set, it will never be reloaded.
+- `reload_interval` (optional) sets the minimum time between certificate reloads.
+   After the interval elapses, the Collector rereads the configured certificate
+   and key files on the next TLS handshake that needs the certificate.
+   This setting does not trigger a new handshake or change the certificate on
+   existing connections. Omitting it or setting it to zero disables reloading.
    Accepts a [duration string](https://pkg.go.dev/time#ParseDuration),
    valid time units are "ns", "us" (or "µs"), "ms", "s", "m", "h".
 
